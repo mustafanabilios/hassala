@@ -1,0 +1,77 @@
+name: Deploy
+
+# Run manually from the GitHub app/website: Actions → Deploy → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      network:
+        description: "Network"
+        required: true
+        default: arbitrumSepolia
+        type: choice
+        options:
+          - arbitrumSepolia
+          - arbitrumOne
+      confirm_mainnet:
+        description: 'For arbitrumOne type exactly: I UNDERSTAND THIS IS PERMANENT'
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Full test gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx hardhat test
+      - run: npm run test:fuzz
+
+  deploy:
+    name: Deploy to ${{ inputs.network }}
+    needs: tests
+    runs-on: ubuntu-latest
+    # Create GitHub Environments named "arbitrumSepolia" and "arbitrumOne".
+    # Add "Required reviewers" to arbitrumOne so mainnet needs a second manual approval.
+    environment: ${{ inputs.network }}
+    steps:
+      - name: Mainnet safety check
+        if: inputs.network == 'arbitrumOne'
+        env:
+          CONFIRM: ${{ inputs.confirm_mainnet }}
+        run: |
+          if [ "$CONFIRM" != "I UNDERSTAND THIS IS PERMANENT" ]; then
+            echo "Mainnet confirmation phrase missing." && exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Deploy
+        env:
+          DEPLOYER_PRIVATE_KEY: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+          ETHERSCAN_API_KEY: ${{ secrets.ETHERSCAN_API_KEY }}
+          FEE_BPS: ${{ vars.FEE_BPS }}
+          FEE_RECIPIENT: ${{ vars.FEE_RECIPIENT }}
+          CONFIRM_MAINNET: ${{ inputs.network == 'arbitrumOne' && 'yes' || 'no' }}
+        run: npx hardhat run scripts/deploy.js --network ${{ inputs.network }}
+      - name: Summary
+        run: |
+          echo "## Hassala deployed to ${{ inputs.network }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat deployments/${{ inputs.network }}.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deployment-${{ inputs.network }}
+          path: deployments/${{ inputs.network }}.json

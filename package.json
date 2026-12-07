@@ -1,0 +1,27 @@
+{
+  "name": "hassala-contracts",
+  "version": "1.0.0",
+  "description": "Hassala (حصّالة) — non-custodial savings lock smart contract",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "test:fuzz": "FUZZ_RUNS=2000 hardhat test test/Hassala.fuzz.test.js",
+    "coverage": "hardhat coverage",
+    "lint": "solhint --max-warnings 0 contracts/Hassala.sol",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network arbitrumSepolia",
+    "deploy:mainnet": "hardhat run scripts/deploy.js --network arbitrumOne"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "5.0.0",
+    "@openzeppelin/contracts": "5.6.1",
+    "fast-check": "3.23.2",
+    "hardhat": "2.30.0",
+    "solc": "0.8.28",
+    "solhint": "5.2.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

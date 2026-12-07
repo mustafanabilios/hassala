@@ -1,0 +1,73 @@
+name: CI — tests & security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint, tests, fuzz, coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint (solhint, zero warnings allowed)
+        run: npm run lint
+      - name: Compile
+        run: npx hardhat compile
+      - name: Unit + fuzz tests
+        run: npx hardhat test
+      - name: Deep fuzzing (2000 runs per property)
+        run: npm run test:fuzz
+      - name: Coverage
+        run: npx hardhat coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+
+  slither:
+    name: Static analysis (Slither)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: npx hardhat compile
+      - run: pip install slither-analyzer==0.11.6
+      - name: Slither (fails on any medium/high finding)
+        run: |
+          slither . --hardhat-ignore-compile \
+            --filter-paths "node_modules|contracts/test" \
+            --exclude-informational --exclude-low --fail-medium
+      - name: Slither full report (informational)
+        if: always()
+        run: |
+          slither . --hardhat-ignore-compile --filter-paths "node_modules|contracts/test" \
+            --checklist > slither-report.md || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slither-report
+          path: slither-report.md
