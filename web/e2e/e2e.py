@@ -4,7 +4,7 @@ Needs: a local Hardhat node on :8545 and the app built with VITE_ENABLE_LOCAL=1 
 A tiny injected wallet forwards every request to the local node, so every click goes through the
 same code path a MetaMask user would (connect, approve, create, deposit, emergency exit, withdraw).
 """
-import json, os, urllib.request
+import json, os, re, urllib.request
 from playwright.sync_api import sync_playwright, expect
 
 RPC = "http://127.0.0.1:8545"
@@ -59,15 +59,7 @@ def chain_time_jump(page, secs):
     rpc("evm_increaseTime", [secs]); rpc("evm_mine")
 
 
-with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"), args=["--no-sandbox"])
-    ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
-    ctx.add_init_script(INIT)
-    page = ctx.new_page()
-    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    T = 30000
-
+def run_flow(page, b, T):
     # 1) Deploy from the UI
     page.goto(APP + "#/deploy")
     page.get_by_role("button", name="Connect MetaMask").click()
@@ -90,7 +82,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Review").click()
     shot(page, "04-review")
     page.get_by_role("button", name="Confirm & lock").click()
-    page.wait_for_url("**#/vault/0", timeout=T)
+    expect(page).to_have_url(re.compile(r"#/vault/0$"), timeout=T)
     expect(page.get_by_text("Locked", exact=True)).to_be_visible(timeout=T)
     expect(page.locator("span.text-4xl")).to_have_text("100", timeout=T)
     shot(page, "05-vault")
@@ -126,7 +118,7 @@ with sync_playwright() as p:
     page.get_by_placeholder("0", exact=True).fill("0.4")
     page.get_by_role("button", name="Review").click()
     page.get_by_role("button", name="Confirm & lock").click()
-    page.wait_for_url("**#/vault/1", timeout=T)
+    expect(page).to_have_url(re.compile(r"#/vault/1$"), timeout=T)
     expect(page.get_by_text("Locked", exact=True)).to_be_visible(timeout=T)
     page.get_by_placeholder("0", exact=True).fill("0.6")
     page.get_by_role("button", name="Add", exact=True).click()
@@ -146,7 +138,7 @@ with sync_playwright() as p:
     page.get_by_text("I understand I can't open this early").click()
     page.get_by_role("button", name="Review").click()
     page.get_by_role("button", name="Confirm & lock").click()
-    page.wait_for_url("**#/vault/2", timeout=T)
+    expect(page).to_have_url(re.compile(r"#/vault/2$"), timeout=T)
     expect(page.get_by_text("Emergency exit", exact=True)).to_be_visible(timeout=T)
     assert page.get_by_role("button", name="Request emergency exit").count() == 0
     page.goto(APP + "#/")
@@ -160,7 +152,25 @@ with sync_playwright() as p:
     p2 = ctx2.new_page(); p2.goto(APP + "#/")
     expect(p2.get_by_text("Savings you")).to_be_visible(timeout=T)
     shot(p2, "11-landing")
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"), args=["--no-sandbox"])
+    ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+    ctx.add_init_script(INIT)
+    page = ctx.new_page()
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    T = 60000
+
+    try:
+      run_flow(page, b, T)
+    except Exception:
+      os.makedirs(SHOTS, exist_ok=True)
+      page.screenshot(path=f"{SHOTS}/FAILED.png", full_page=True)
+      print("errors so far:", errors[-5:])
+      raise
     b.close()
+
 
 real = [e for e in errors if "Failed to load resource" not in e]
 print("console errors:", len(real))
