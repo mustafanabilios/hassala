@@ -10,3 +10,8 @@ crytic-export/
 !.env.example
 deployments/hardhat.json
 deployments/localhost.json
+web/node_modules/
+web/dist/
+web/dist-local/
+web/e2e-shots/
+*.log

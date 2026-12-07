@@ -71,3 +71,71 @@ jobs:
         with:
           name: slither-report
           path: slither-report.md
+
+  web:
+    name: Web app (ABI sync, typecheck, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npx hardhat compile
+      - name: Deploy-page bytecode must equal the tested contract
+        run: |
+          node scripts/export-abi.js
+          git diff --exit-code web/src/contracts/artifacts.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+
+  e2e:
+    name: End-to-end (real browser + local chain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: npm ci
+        working-directory: web
+      - run: pip install playwright==1.55.0
+      - name: Start local chain
+        run: |
+          npx hardhat node > node.log 2>&1 &
+          for i in $(seq 1 60); do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' http://127.0.0.1:8545 && break; sleep 1; done
+      - name: Build & serve app
+        working-directory: web
+        env:
+          VITE_ENABLE_LOCAL: "1"
+        run: |
+          npx vite build --outDir dist-local
+          npx vite preview --outDir dist-local --port 4173 --strictPort > preview.log 2>&1 &
+          sleep 5
+      - name: Run E2E
+        working-directory: web
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          SHOTS_DIR: e2e-shots
+        run: python e2e/e2e.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: web/e2e-shots/

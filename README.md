@@ -32,6 +32,18 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
 
 The deployer key has **no power** over the contract after deployment. There is no owner.
 
+## Web app
+
+The app lives in [`web/`](web/) (React + wagmi + viem). Every action happens inside the app; the wallet only asks the user to confirm.
+
+- **Wallets:** MetaMask, Trust and any browser wallet. Add a free Reown project id as the repo variable `REOWN_PROJECT_ID` to also enable 500+ wallets via WalletConnect and **email / Google / Apple login** (an embedded non-custodial wallet; no MetaMask needed). In the Reown dashboard, allow the domain `mustafanabilios.github.io`.
+- **Deploy page:** open `…/#/deploy`, connect MetaMask and press Deploy. The deployment is signed in your wallet; no private key is stored anywhere. Then put the address in `web/src/contracts/deployments.json` so every visitor uses it.
+- **Test money:** on Arbitrum Sepolia the app has a "Get 1,000 free test USDT" button.
+- **Hosting:** the `Publish web app` workflow publishes to GitHub Pages on every push (Settings → Pages → Source: GitHub Actions).
+- **Safety:** exact-amount token approvals (never unlimited), time taken from the blockchain clock (not the phone), names stored only on the device, no backend, no analytics, no cookies.
+
+CI also runs a real-browser end-to-end test (`web/e2e/e2e.py`) against a local chain: deploy → faucet → create → deposit → emergency exit → withdraw → goal vault → no-exit vault.
+
 ## Local commands (any machine with Node 20+)
 
 ```bash
